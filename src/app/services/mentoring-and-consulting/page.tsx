@@ -58,9 +58,10 @@ const INDIVIDUAL_SERVICES = [
 export default function MentoringConsultingPage() {
   const [selectedService, setSelectedService] = useState<ServiceCategory | null>(null)
   const [showIndividualServices, setShowIndividualServices] = useState(false)
-  const { currentCurrency, formatPrice } = useCurrency()
+  const { currentCurrency, getLocalDiscountMessage } = useCurrency()
+  const discountMessage = getLocalDiscountMessage()
 
-  const mentoringPackages = SERVICE_PRICING['mentoring'] || []
+  const consultingPackages = SERVICE_PRICING['consulting'] || []
 
   const serviceCategory = {
     _id: 'mentoring-consulting',
@@ -69,7 +70,7 @@ export default function MentoringConsultingPage() {
     description: 'Expert guidance and strategic consulting to accelerate your business growth and career development.',
     icon: 'users',
     featured: false,
-    packages: mentoringPackages.map(pkg => ({
+    packages: consultingPackages.map(pkg => ({
       _key: pkg.id,
       name: pkg.name,
       tier: 'standard' as const,
@@ -105,6 +106,17 @@ export default function MentoringConsultingPage() {
         
         <div className="container mx-auto px-6 relative z-10">
           <div className="text-center mb-16">
+            {/* Special Offer Banner */}
+            {discountMessage && (
+              <div className="mb-8 flex justify-center">
+                <div className="inline-flex items-center space-x-2 bg-gradient-to-r from-orange-500 to-pink-500 px-6 py-3 rounded-full text-sm font-bold text-white shadow-lg animate-bounce">
+                  <span>🇳🇬</span>
+                  <span>NIGERIAN LAUNCH SPECIAL - 50% OFF ALL PACKAGES!</span>
+                  <span>🔥</span>
+                </div>
+              </div>
+            )}
+            
             <div className="inline-flex items-center space-x-2 bg-gradient-to-r from-indigo-100 to-blue-100 px-4 py-2 rounded-full text-sm font-medium text-indigo-800 mb-6">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
@@ -118,6 +130,14 @@ export default function MentoringConsultingPage() {
               Get expert guidance from industry professionals. Strategic consulting, career mentoring, 
               and business advice to accelerate your growth and avoid costly mistakes.
             </p>
+            
+            {/* Currency Info */}
+            <div className="mt-8">
+              <div className="inline-flex items-center space-x-2 text-sm text-gray-600 mb-4">
+                <span>Prices shown in:</span>
+                <span className="font-semibold text-primary">{currentCurrency.flag} {currentCurrency.code}</span>
+              </div>
+            </div>
           </div>
 
           {/* Quick Individual Services Section */}
@@ -212,7 +232,7 @@ export default function MentoringConsultingPage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-              {mentoringPackages.map((pkg, index) => (
+              {consultingPackages.map((pkg, index) => (
                 <div 
                   key={pkg.id}
                   className={`card-enhanced rounded-2xl p-8 hover:scale-105 transition-all duration-300 cursor-pointer ${
@@ -257,6 +277,52 @@ export default function MentoringConsultingPage() {
                   </button>
                 </div>
               ))}
+            </div>
+          </div>
+          
+          {/* Business Growth & Mentoring Outcomes */}
+          <div className="text-center">
+            <h3 className="text-2xl font-bold text-gray-900 mb-8">Proven Business Growth Results</h3>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+              <div className="card-enhanced rounded-xl p-6 text-center">
+                <div className="w-12 h-12 bg-indigo-100 rounded-xl flex items-center justify-center text-indigo-600 mx-auto mb-4">
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+                  </svg>
+                </div>
+                <h4 className="font-bold text-gray-900 mb-2">180% Revenue Growth</h4>
+                <p className="text-gray-600 text-sm">Average business growth within 12 months of consulting</p>
+              </div>
+              
+              <div className="card-enhanced rounded-xl p-6 text-center">
+                <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center text-blue-600 mx-auto mb-4">
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </div>
+                <h4 className="font-bold text-gray-900 mb-2">92% Success Rate</h4>
+                <p className="text-gray-600 text-sm">Clients achieve their business goals through our guidance</p>
+              </div>
+              
+              <div className="card-enhanced rounded-xl p-6 text-center">
+                <div className="w-12 h-12 bg-green-100 rounded-xl flex items-center justify-center text-green-600 mx-auto mb-4">
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </div>
+                <h4 className="font-bold text-gray-900 mb-2">6-Month Avg Timeline</h4>
+                <p className="text-gray-600 text-sm">Time to see significant business improvements</p>
+              </div>
+              
+              <div className="card-enhanced rounded-xl p-6 text-center">
+                <div className="w-12 h-12 bg-purple-100 rounded-xl flex items-center justify-center text-purple-600 mx-auto mb-4">
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                  </svg>
+                </div>
+                <h4 className="font-bold text-gray-900 mb-2">120+ Mentees</h4>
+                <p className="text-gray-600 text-sm">Entrepreneurs successfully guided to business success</p>
+              </div>
             </div>
           </div>
         </div>
