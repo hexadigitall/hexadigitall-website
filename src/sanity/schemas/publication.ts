@@ -2,48 +2,48 @@ import { defineType, defineField } from 'sanity';
 
 export default defineType({
   name: 'publication',
-  title: 'Publication Knowledge Graph Registry',
+  title: 'Publication Knowledge Graph Ledger',
   type: 'document',
   fields: [
     defineField({
       name: 'title',
-      title: 'Complete Literary Work Title',
+      title: 'Complete Literary Masterpiece Title',
       type: 'string',
       validation: (Rule) => Rule.required(),
     }),
     defineField({
       name: 'slug',
-      title: 'URL Route Slug Token',
+      title: 'URL Router Segment Target Slug',
       type: 'slug',
       options: { source: 'title', maxLength: 96 },
       validation: (Rule) => Rule.required(),
     }),
     defineField({
       name: 'author',
-      title: 'Author Profile Node',
+      title: 'Imprint Origin Author Node',
       type: 'reference',
       to: [{ type: 'author' }],
       validation: (Rule) => Rule.required(),
     }),
     defineField({
       name: 'isbn',
-      title: 'International Standard Book Number',
+      title: 'International Standard Book Number String',
       type: 'string',
     }),
     defineField({
       name: 'description',
-      title: 'Manuscript Abstract / Index Overview',
+      title: 'Manuscript Synopsis / Structural Index Abstract',
       type: 'text',
     }),
     defineField({
       name: 'price',
-      title: 'Base Cleardown Price (NGN/USD Equivalent)',
+      title: 'Fulfillment Clearing Base Price (NGN Matrix Minimum Integer)',
       type: 'number',
       validation: (Rule) => Rule.required().min(0),
     }),
     defineField({
       name: 'embeddedResources',
-      title: 'Section C Appendix Matrix List Links',
+      title: 'Section C Appendix Matrix List Assemblies',
       type: 'array',
       of: [{ type: 'reference', to: [{ type: 'resourceMatrix' }] }],
     }),
