@@ -19,6 +19,23 @@
 
 # production
 /build
+/dist/
+
+# generated/source content exports
+/data/
+/backups/
+/clients/
+/content/
+/promotional-campaign/
+/proposals/
+.build-scripts/
+
+# reports and temp output
+*.log
+*-report.json
+axe-report.json
+hexadigitall-filelist.jsonl
+tmp_*
 
 # misc
 .DS_Store
