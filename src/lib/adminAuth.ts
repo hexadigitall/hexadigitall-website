@@ -1,8 +1,10 @@
+import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { client } from '@/sanity/client'
 
 export type AdminAuthSuccess = {
   ok: true
+  via?: 'session' | 'api_key'
   user: {
     id?: string
     username: string
@@ -44,13 +46,35 @@ function forbidden(message = 'Forbidden'): AdminAuthFailure {
   }
 }
 
-export async function requireAdmin(request: NextRequest): Promise<AuthResult> {
+function extractSessionToken(request: NextRequest): string | null {
   const authHeader = request.headers.get('authorization')
-  if (!authHeader?.startsWith('Bearer ')) {
+  if (authHeader?.startsWith('Bearer ')) {
+    return authHeader.substring(7).trim()
+  }
+  const cookieVal = request.cookies.get('admin_token')?.value
+  if (cookieVal) {
+    try {
+      return cookieVal.includes('%') ? decodeURIComponent(cookieVal) : cookieVal
+    } catch {
+      return cookieVal
+    }
+  }
+  return null
+}
+
+function constantTimeMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided, 'utf8')
+  const b = Buffer.from(expected, 'utf8')
+  if (a.length === 0 || a.length !== b.length) return false
+  return crypto.timingSafeEqual(a, b)
+}
+
+export async function requireAdmin(request: NextRequest): Promise<AuthResult> {
+  const token = extractSessionToken(request)
+  if (!token) {
     return unauthorized()
   }
 
-  const token = authHeader.substring(7)
   let decoded: DecodedToken
 
   try {
@@ -84,6 +108,7 @@ export async function requireAdmin(request: NextRequest): Promise<AuthResult> {
 
     return {
       ok: true,
+      via: 'session',
       user: {
         id: user._id as string,
         username: user.username as string,
@@ -95,6 +120,7 @@ export async function requireAdmin(request: NextRequest): Promise<AuthResult> {
   if (decoded.role === 'admin') {
     return {
       ok: true,
+      via: 'session',
       user: {
         username: decoded.username || 'admin',
         role: 'admin',
@@ -103,4 +129,24 @@ export async function requireAdmin(request: NextRequest): Promise<AuthResult> {
   }
 
   return forbidden()
+}
+
+export async function requireAdminOrMakawKey(request: NextRequest): Promise<AuthResult> {
+  const expectedKey = (process.env.MAKAW_BLOG_API_KEY || process.env.SANITY_REVALIDATE_SECRET || '').trim()
+  const headerKey = request.headers.get('x-makaw-api-key')?.trim() || ''
+  const authHeader = request.headers.get('authorization') || ''
+  const bearerKey = authHeader.startsWith('Bearer ') ? authHeader.substring(7).trim() : ''
+
+  if (expectedKey && ((headerKey && constantTimeMatch(headerKey, expectedKey)) || (bearerKey && constantTimeMatch(bearerKey, expectedKey)))) {
+    return {
+      ok: true,
+      via: 'api_key',
+      user: {
+        username: 'makaw-integration',
+        role: 'admin',
+      },
+    }
+  }
+
+  return requireAdmin(request)
 }

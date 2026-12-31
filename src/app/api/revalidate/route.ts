@@ -57,6 +57,7 @@ export async function POST(request: NextRequest) {
         await revalidateTag('services', 'default');
         break;
       
+      case 'post':
       case 'blogPost':
         if (slug?.current) {
           await revalidatePath(`/blog/${slug.current}`);

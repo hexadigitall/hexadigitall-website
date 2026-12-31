@@ -12,6 +12,7 @@ import {
   ArrowRightOnRectangleIcon,
   BellIcon,
   UserCircleIcon,
+  PencilSquareIcon,
 } from '@heroicons/react/24/outline'
 
 interface DashboardStats {
@@ -310,6 +311,13 @@ export default function AdminDashboard() {
 
           {/* Navigation Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 md:gap-6">
+            <NavCard
+              title="Blog Creator"
+              description="Write, edit, preview, and publish blog posts & manage Makaw bridge"
+              icon={<PencilSquareIcon className="h-8 w-8" />}
+              href="/admin/blog"
+              color="blue"
+            />
             <NavCard
               title="Form Submissions"
               description="View and manage all form submissions"
