@@ -1,7 +1,19 @@
 import crypto from 'crypto'
 import net from 'net'
 import { groq } from 'next-sanity'
-import { writeClient } from '@/sanity/client'
+import { client, writeClient } from '@/sanity/client'
+import { urlFor } from '@/sanity/imageUrlBuilder'
+import {
+  getBlobPost,
+  isBlobBlogStorageEnabled,
+  listBlobAuthors,
+  listBlobPosts,
+  removeBlobPost,
+  saveBlobAuthor,
+  saveBlobPost,
+  uploadBlobMedia,
+  type BlobStoredPost,
+} from './blog-blob-store'
 import {
   BLOG_CATEGORIES,
   estimateReadTimeMinutes,
@@ -59,6 +71,28 @@ export interface AdminBlogPostDetail extends AdminBlogPostSummary {
   ctaUrl?: string
 }
 
+export interface PublicBlogPost {
+  _id: string
+  title: string
+  slug: { current: string }
+  publishedAt: string
+  excerpt?: string
+  categories: string[]
+  tags?: string[]
+  readTime?: number
+  featured?: boolean
+  author?: { name?: string; image?: unknown }
+  mainImage?: unknown
+  mainImageUrl?: string
+  ogImageUrl?: string
+  seoTitle?: string
+  seoDescription?: string
+  canonicalUrl?: string
+  ctaLabel?: string
+  ctaUrl?: string
+  body?: unknown[]
+}
+
 export interface UpsertBlogPostInput {
   id?: string
   title: string
@@ -72,6 +106,7 @@ export interface UpsertBlogPostInput {
   status?: 'draft' | 'published'
   authorId?: string
   mainImageAssetId?: string
+  mainImageUrl?: string
   removeMainImage?: boolean
   featured?: boolean
   readTime?: number
@@ -119,10 +154,13 @@ interface RawSanityPostDoc {
   ctaUrl?: string
   source?: string
   body?: unknown[]
-  author?: { _id?: string; _ref?: string; name?: string }
+  author?: { _id?: string; _ref?: string; name?: string; image?: unknown }
   mainImage?: {
     _type?: string
     asset?: { _id?: string; _ref?: string; url?: string }
+  }
+  ogImage?: {
+    asset?: { url?: string }
   }
 }
 
@@ -179,7 +217,10 @@ const RAW_POST_PROJECTION = `{
   ctaLabel,
   ctaUrl,
   source,
-  author->{ _id, name },
+  author->{ _id, name, image },
+  ogImage{
+    asset->{ url }
+  },
   mainImage{
     ...,
     asset->{ _id, url }
@@ -193,7 +234,7 @@ const RAW_POST_PROJECTION = `{
   }
 }`
 
-function toSummary(
+function sanityToSummary(
   baseId: string,
   primary: RawSanityPostDoc,
   hasDraft: boolean,
@@ -231,14 +272,169 @@ function toSummary(
   }
 }
 
+function blobToSummary(post: BlobStoredPost): AdminBlogPostSummary {
+  return {
+    id: post.id,
+    status: post.status,
+    hasDraft: post.status === 'draft',
+    hasPublished: post.status === 'published',
+    title: post.title || 'Untitled Post',
+    slug: post.slug,
+    excerpt: post.excerpt || '',
+    categories: Array.isArray(post.categories) ? post.categories : [],
+    tags: Array.isArray(post.tags) ? post.tags : [],
+    publishedAt: post.publishedAt,
+    updatedAt: post.updatedAt || post.publishedAt,
+    readTime: post.readTime || estimateReadTimeMinutes(post.bodyMarkdown || post.title),
+    featured: Boolean(post.featured),
+    authorId: post.authorId,
+    authorName: post.authorName,
+    mainImageUrl: post.mainImageUrl,
+    mainImageAssetId: post.mainImageAssetId,
+    source: post.source,
+  }
+}
+
+function blobToPublicPost(post: BlobStoredPost): PublicBlogPost {
+  return {
+    _id: post.id,
+    title: post.title,
+    slug: { current: post.slug },
+    publishedAt: post.publishedAt,
+    excerpt: post.excerpt || undefined,
+    categories: post.categories || [],
+    tags: post.tags || [],
+    readTime: post.readTime,
+    featured: post.featured,
+    author: post.authorName ? { name: post.authorName } : undefined,
+    mainImageUrl: post.mainImageUrl || undefined,
+    ogImageUrl: post.mainImageUrl || undefined,
+    seoTitle: post.seoTitle,
+    seoDescription: post.seoDescription,
+    canonicalUrl: post.canonicalUrl,
+    ctaLabel: post.ctaLabel,
+    ctaUrl: post.ctaUrl,
+    body: Array.isArray(post.body) && post.body.length > 0 ? post.body : markdownToPortableText(post.bodyMarkdown || ''),
+  }
+}
+
+function sanityToPublicPost(doc: RawSanityPostDoc): PublicBlogPost {
+  let imageUrl = doc.mainImage?.asset?.url
+  if (!imageUrl && doc.mainImage?.asset?._ref) {
+    try {
+      imageUrl = urlFor(doc.mainImage).width(1200).auto('format').url()
+    } catch {
+      // Ignore builder fallback issues
+    }
+  }
+  return {
+    _id: doc._id,
+    title: doc.title || 'Untitled Post',
+    slug: { current: doc.slug?.current || slugifyTitle(doc.title || doc._id) },
+    publishedAt: doc.publishedAt || doc._updatedAt || new Date().toISOString(),
+    excerpt: doc.excerpt,
+    categories: Array.isArray(doc.categories) ? doc.categories : [],
+    tags: Array.isArray(doc.tags) ? doc.tags : [],
+    readTime: doc.readTime,
+    featured: Boolean(doc.featured),
+    author: doc.author ? { name: doc.author.name, image: doc.author.image } : undefined,
+    mainImage: doc.mainImage,
+    mainImageUrl: imageUrl,
+    ogImageUrl: doc.ogImage?.asset?.url || imageUrl,
+    seoTitle: doc.seoTitle,
+    seoDescription: doc.seoDescription,
+    canonicalUrl: doc.canonicalUrl,
+    ctaLabel: doc.ctaLabel,
+    ctaUrl: doc.ctaUrl,
+    body: Array.isArray(doc.body) ? doc.body : [],
+  }
+}
+
+async function fetchSanityRawPosts(): Promise<RawSanityPostDoc[]> {
+  try {
+    return await blogAdminClient.fetch<RawSanityPostDoc[]>(
+      groq`*[_type == "post"] | order(coalesce(publishedAt, _updatedAt) desc) ${RAW_POST_PROJECTION}`
+    )
+  } catch (err) {
+    console.warn('Sanity blog query fallback:', err)
+    return []
+  }
+}
+
+export async function listPublicPosts(): Promise<PublicBlogPost[]> {
+  const [sanityDocs, blobPosts] = await Promise.all([
+    client
+      .fetch<RawSanityPostDoc[]>(
+        groq`*[_type == "post"] | order(featured desc, publishedAt desc) ${RAW_POST_PROJECTION}`
+      )
+      .catch(() => [] as RawSanityPostDoc[]),
+    listBlobPosts().catch(() => [] as BlobStoredPost[]),
+  ])
+
+  const merged = new Map<string, PublicBlogPost>()
+  for (const doc of sanityDocs) {
+    merged.set(getBaseId(doc._id), sanityToPublicPost(doc))
+  }
+
+  for (const bp of blobPosts) {
+    if (bp.deleted) {
+      merged.delete(bp.id)
+      continue
+    }
+    if (bp.status !== 'published') {
+      merged.delete(bp.id)
+      continue
+    }
+    merged.set(bp.id, blobToPublicPost(bp))
+  }
+
+  const list = Array.from(merged.values())
+  list.sort((a, b) => {
+    const featDiff = Number(Boolean(b.featured)) - Number(Boolean(a.featured))
+    if (featDiff !== 0) return featDiff
+    return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
+  })
+  return list
+}
+
+export async function getPublicPostBySlug(slug: string): Promise<PublicBlogPost | null> {
+  const [blobPosts, sanityDoc] = await Promise.all([
+    listBlobPosts().catch(() => [] as BlobStoredPost[]),
+    client
+      .fetch<RawSanityPostDoc | null>(
+        groq`*[_type == "post" && slug.current == $slug][0] ${RAW_POST_PROJECTION}`,
+        { slug }
+      )
+      .catch(() => null),
+  ])
+
+  const blobBySlug = blobPosts.find((p) => p.slug === slug)
+  if (blobBySlug) {
+    if (blobBySlug.deleted || blobBySlug.status !== 'published') return null
+    return blobToPublicPost(blobBySlug)
+  }
+
+  if (sanityDoc) {
+    const override = blobPosts.find((p) => p.id === getBaseId(sanityDoc._id))
+    if (override) {
+      if (override.deleted || override.status !== 'published') return null
+      return blobToPublicPost(override)
+    }
+    return sanityToPublicPost(sanityDoc)
+  }
+
+  return null
+}
+
 export async function listAdminPosts(filters?: {
   status?: string
   category?: string
   search?: string
 }): Promise<AdminBlogPostSummary[]> {
-  const docs = await blogAdminClient.fetch<RawSanityPostDoc[]>(
-    groq`*[_type == "post"] | order(coalesce(publishedAt, _updatedAt) desc) ${RAW_POST_PROJECTION}`
-  )
+  const [docs, blobPosts] = await Promise.all([
+    fetchSanityRawPosts(),
+    listBlobPosts().catch(() => [] as BlobStoredPost[]),
+  ])
 
   const grouped = new Map<string, { draft?: RawSanityPostDoc; published?: RawSanityPostDoc }>()
   for (const doc of docs) {
@@ -252,13 +448,22 @@ export async function listAdminPosts(filters?: {
     grouped.set(baseId, entry)
   }
 
-  let items: AdminBlogPostSummary[] = []
+  const byId = new Map<string, AdminBlogPostSummary>()
   for (const [baseId, pair] of grouped.entries()) {
     const primary = pair.draft || pair.published
     if (!primary) continue
-    items.push(toSummary(baseId, primary, Boolean(pair.draft), Boolean(pair.published)))
+    byId.set(baseId, sanityToSummary(baseId, primary, Boolean(pair.draft), Boolean(pair.published)))
   }
 
+  for (const bp of blobPosts) {
+    if (bp.deleted) {
+      byId.delete(bp.id)
+    } else {
+      byId.set(bp.id, blobToSummary(bp))
+    }
+  }
+
+  let items = Array.from(byId.values())
   items.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
 
   if (filters?.status && filters.status !== 'all') {
@@ -288,19 +493,20 @@ export async function listAdminPosts(filters?: {
   return items
 }
 
-export async function getAdminPost(rawId: string): Promise<AdminBlogPostDetail | null> {
-  const baseId = sanitizePostId(rawId)
-  const docs = await blogAdminClient.fetch<RawSanityPostDoc[]>(
-    groq`*[_type == "post" && (_id == $pubId || _id == $draftId)] ${RAW_POST_PROJECTION}`,
-    { pubId: baseId, draftId: `drafts.${baseId}` }
-  )
+async function getSanityPostOnly(baseId: string): Promise<AdminBlogPostDetail | null> {
+  const docs = await blogAdminClient
+    .fetch<RawSanityPostDoc[]>(
+      groq`*[_type == "post" && (_id == $pubId || _id == $draftId)] ${RAW_POST_PROJECTION}`,
+      { pubId: baseId, draftId: `drafts.${baseId}` }
+    )
+    .catch(() => [] as RawSanityPostDoc[])
 
   const draft = docs.find((d) => d._id === `drafts.${baseId}`)
   const published = docs.find((d) => d._id === baseId)
   const primary = draft || published
   if (!primary) return null
 
-  const summary = toSummary(baseId, primary, Boolean(draft), Boolean(published))
+  const summary = sanityToSummary(baseId, primary, Boolean(draft), Boolean(published))
   return {
     ...summary,
     bodyMarkdown: portableTextToMarkdown(primary.body),
@@ -312,15 +518,44 @@ export async function getAdminPost(rawId: string): Promise<AdminBlogPostDetail |
   }
 }
 
+export async function getAdminPost(rawId: string): Promise<AdminBlogPostDetail | null> {
+  const baseId = sanitizePostId(rawId)
+  const blobPost = await getBlobPost(baseId).catch(() => null)
+  if (blobPost) {
+    if (blobPost.deleted) return null
+    return {
+      ...blobToSummary(blobPost),
+      bodyMarkdown: blobPost.bodyMarkdown || portableTextToMarkdown(blobPost.body),
+      seoTitle: blobPost.seoTitle || '',
+      seoDescription: blobPost.seoDescription || '',
+      canonicalUrl: blobPost.canonicalUrl || '',
+      ctaLabel: blobPost.ctaLabel || '',
+      ctaUrl: blobPost.ctaUrl || '',
+    }
+  }
+
+  return getSanityPostOnly(baseId)
+}
+
 export async function listAuthors(): Promise<BlogAuthorItem[]> {
-  return blogAdminClient.fetch<BlogAuthorItem[]>(
-    groq`*[_type == "author" && !(_id in path("drafts.**"))] | order(name asc){
-      _id,
-      name,
-      "slug": slug.current,
-      biography
-    }`
-  )
+  const [sanityAuthors, blobAuthors] = await Promise.all([
+    blogAdminClient
+      .fetch<BlogAuthorItem[]>(
+        groq`*[_type == "author" && !(_id in path("drafts.**"))] | order(name asc){
+          _id,
+          name,
+          "slug": slug.current,
+          biography
+        }`
+      )
+      .catch(() => [] as BlogAuthorItem[]),
+    listBlobAuthors().catch(() => [] as BlogAuthorItem[]),
+  ])
+
+  const byId = new Map<string, BlogAuthorItem>()
+  for (const a of sanityAuthors) byId.set(a._id, a)
+  for (const a of blobAuthors) byId.set(a._id, a)
+  return Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name))
 }
 
 export async function createAuthor(input: { name: string; biography?: string }): Promise<BlogAuthorItem> {
@@ -330,6 +565,16 @@ export async function createAuthor(input: { name: string; biography?: string }):
   }
   const slug = slugifyTitle(name)
   const docId = `author-${slug}`
+
+  if (isBlobBlogStorageEnabled()) {
+    return saveBlobAuthor({
+      _id: docId,
+      name,
+      slug,
+      biography: input.biography?.trim(),
+    })
+  }
+
   const created = await blogAdminClient.createIfNotExists({
     _id: docId,
     _type: 'author',
@@ -339,7 +584,7 @@ export async function createAuthor(input: { name: string; biography?: string }):
   })
   return {
     _id: created._id,
-    name: created.name as string,
+    name: (created.name as string) || name,
     slug,
     biography: input.biography?.trim(),
   }
@@ -347,11 +592,8 @@ export async function createAuthor(input: { name: string; biography?: string }):
 
 async function resolveUniqueSlug(desiredSlug: string, baseId: string): Promise<string> {
   const candidate = slugifyTitle(desiredSlug)
-  const existing = await blogAdminClient.fetch<Array<{ _id: string }>>(
-    groq`*[_type == "post" && slug.current == $slug]{ _id }`,
-    { slug: candidate }
-  )
-  const conflict = existing.some((d) => getBaseId(d._id) !== baseId)
+  const allPosts = await listAdminPosts()
+  const conflict = allPosts.some((p) => p.slug === candidate && p.id !== baseId)
   if (!conflict) return candidate
   return `${candidate.slice(0, 86)}-${crypto.randomBytes(3).toString('hex')}`
 }
@@ -375,13 +617,85 @@ export async function upsertBlogPost(input: UpsertBlogPostInput): Promise<Upsert
 
   const categories = normalizeCategories(input.categories)
   const tags = normalizeTags(input.tags)
-  const publishedAt = input.publishedAt && !Number.isNaN(Date.parse(input.publishedAt))
-    ? new Date(input.publishedAt).toISOString()
-    : new Date().toISOString()
+  const publishedAt =
+    input.publishedAt && !Number.isNaN(Date.parse(input.publishedAt))
+      ? new Date(input.publishedAt).toISOString()
+      : new Date().toISOString()
   const readTime =
     typeof input.readTime === 'number' && input.readTime > 0
       ? Math.round(input.readTime)
       : estimateReadTimeMinutes(bodyMarkdown || portableTextToMarkdown(body) || title)
+  const status: 'draft' | 'published' = input.status === 'draft' ? 'draft' : 'published'
+
+  const origin = getSiteOrigin()
+
+  if (isBlobBlogStorageEnabled()) {
+    const existing = await getAdminPost(baseId).catch(() => null)
+    const authors = await listAuthors().catch(() => [] as BlogAuthorItem[])
+    const matchedAuthor = input.authorId?.trim()
+      ? authors.find((a) => a._id === input.authorId?.trim())
+      : undefined
+
+    let resolvedImageUrl: string | undefined
+    let resolvedAssetId: string | undefined
+    if (!input.removeMainImage) {
+      if (input.mainImageUrl?.trim()) {
+        resolvedImageUrl = input.mainImageUrl.trim()
+        resolvedAssetId = input.mainImageAssetId?.trim() || `blob:${resolvedImageUrl}`
+      } else if (input.mainImageAssetId?.trim().startsWith('blob:')) {
+        resolvedAssetId = input.mainImageAssetId.trim()
+        resolvedImageUrl = resolvedAssetId.slice('blob:'.length)
+      } else if (input.mainImageAssetId?.trim()) {
+        resolvedAssetId = input.mainImageAssetId.trim()
+        try {
+          resolvedImageUrl = urlFor({ _type: 'image', asset: { _ref: resolvedAssetId } }).width(1200).auto('format').url()
+        } catch {
+          resolvedImageUrl = existing?.mainImageUrl
+        }
+      } else if (existing?.mainImageUrl || existing?.mainImageAssetId) {
+        resolvedImageUrl = existing.mainImageUrl
+        resolvedAssetId = existing.mainImageAssetId
+      }
+    }
+
+    const storedPost: BlobStoredPost = {
+      id: baseId,
+      slug,
+      title,
+      excerpt: input.excerpt?.trim() || '',
+      bodyMarkdown: bodyMarkdown || portableTextToMarkdown(body),
+      body,
+      categories,
+      tags,
+      publishedAt,
+      updatedAt: new Date().toISOString(),
+      readTime,
+      featured: Boolean(input.featured),
+      status,
+      authorId: input.authorId?.trim() || undefined,
+      authorName: matchedAuthor?.name || (input.authorId === existing?.authorId ? existing?.authorName : undefined),
+      mainImageUrl: resolvedImageUrl,
+      mainImageAssetId: resolvedAssetId,
+      seoTitle: input.seoTitle?.trim() || undefined,
+      seoDescription: input.seoDescription?.trim() || undefined,
+      canonicalUrl: input.canonicalUrl?.trim() || undefined,
+      ctaLabel: input.ctaLabel?.trim() || undefined,
+      ctaUrl: input.ctaUrl?.trim() || undefined,
+      source: input.source || existing?.source || 'admin',
+    }
+
+    await saveBlobPost(storedPost)
+    return {
+      id: baseId,
+      docId: baseId,
+      slug,
+      status,
+      url: `${origin}/blog/${slug}`,
+      editUrl: `${origin}/admin/blog?edit=${encodeURIComponent(baseId)}`,
+      readTime,
+      publishedAt,
+    }
+  }
 
   const existingPair = await blogAdminClient.fetch<RawSanityPostDoc[]>(
     groq`*[_type == "post" && (_id == $pubId || _id == $draftId)]{ _id, mainImage }`,
@@ -389,7 +703,6 @@ export async function upsertBlogPost(input: UpsertBlogPostInput): Promise<Upsert
   )
   const existingImg = (existingPair.find((d) => d._id === `drafts.${baseId}`) || existingPair[0])?.mainImage
 
-  const status: 'draft' | 'published' = input.status === 'draft' ? 'draft' : 'published'
   const targetDocId = status === 'draft' ? `drafts.${baseId}` : baseId
 
   const doc: Record<string, unknown> & { _id: string; _type: string } = {
@@ -434,7 +747,6 @@ export async function upsertBlogPost(input: UpsertBlogPostInput): Promise<Upsert
     await blogAdminClient.delete(`drafts.${baseId}`).catch(() => undefined)
   }
 
-  const origin = getSiteOrigin()
   return {
     id: baseId,
     docId: targetDocId,
@@ -464,6 +776,7 @@ export async function publishDraftPost(rawId: string): Promise<UpsertBlogPostRes
     status: 'published',
     authorId: existing.authorId,
     mainImageAssetId: existing.mainImageAssetId,
+    mainImageUrl: existing.mainImageUrl,
     featured: existing.featured,
     readTime: existing.readTime,
     seoTitle: existing.seoTitle,
@@ -492,6 +805,7 @@ export async function unpublishBlogPost(rawId: string): Promise<UpsertBlogPostRe
     status: 'draft',
     authorId: existing.authorId,
     mainImageAssetId: existing.mainImageAssetId,
+    mainImageUrl: existing.mainImageUrl,
     featured: existing.featured,
     readTime: existing.readTime,
     seoTitle: existing.seoTitle,
@@ -501,13 +815,21 @@ export async function unpublishBlogPost(rawId: string): Promise<UpsertBlogPostRe
     ctaUrl: existing.ctaUrl,
     source: existing.source,
   })
-  await blogAdminClient.delete(existing.id).catch(() => undefined)
+  if (!isBlobBlogStorageEnabled()) {
+    await blogAdminClient.delete(existing.id).catch(() => undefined)
+  }
   return result
 }
 
 export async function deleteBlogPost(rawId: string): Promise<{ id: string; slug?: string }> {
   const baseId = sanitizePostId(rawId)
   const existing = await getAdminPost(baseId).catch(() => null)
+  const existsInSanity = Boolean(await getSanityPostOnly(baseId).catch(() => null))
+
+  if (isBlobBlogStorageEnabled()) {
+    await removeBlobPost(baseId, existsInSanity)
+  }
+
   await Promise.all([
     blogAdminClient.delete(baseId).catch(() => undefined),
     blogAdminClient.delete(`drafts.${baseId}`).catch(() => undefined),
@@ -526,6 +848,15 @@ export async function uploadBlogImageFromBuffer(
   if (!contentType.startsWith('image/')) {
     throw new Error('Only image uploads are supported')
   }
+
+  if (isBlobBlogStorageEnabled()) {
+    const uploaded = await uploadBlobMedia(buffer, filename, contentType)
+    return {
+      assetId: uploaded.assetId,
+      url: uploaded.url,
+    }
+  }
+
   const safeName = (filename || 'blog-cover.png').replace(/[^A-Za-z0-9._-]/g, '-')
   const asset = await writeClient.assets.upload('image', buffer, {
     filename: safeName,

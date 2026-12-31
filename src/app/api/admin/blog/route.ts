@@ -68,6 +68,7 @@ export async function POST(request: NextRequest) {
       status: body.status === 'draft' ? 'draft' : 'published',
       authorId: body.authorId,
       mainImageAssetId: body.mainImageAssetId,
+      mainImageUrl: body.mainImageUrl,
       removeMainImage: Boolean(body.removeMainImage),
       featured: Boolean(body.featured),
       readTime: typeof body.readTime === 'number' ? body.readTime : undefined,

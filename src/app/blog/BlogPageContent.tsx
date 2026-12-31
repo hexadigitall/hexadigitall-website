@@ -5,23 +5,10 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { urlFor } from '@/sanity/imageUrlBuilder';
 import { BLOG_CATEGORIES } from '@/lib/blog-portable-text';
-
-interface Post {
-  _id: string;
-  title: string;
-  slug: { current: string };
-  publishedAt: string;
-  excerpt?: string;
-  categories: string[];
-  tags?: string[];
-  readTime?: number;
-  featured?: boolean;
-  author?: { name?: string };
-  mainImage?: any;
-}
+import type { PublicBlogPost } from '@/lib/blog-service';
 
 interface BlogPageContentProps {
-  posts: Post[];
+  posts: PublicBlogPost[];
 }
 
 export default function BlogPageContent({ posts }: BlogPageContentProps) {
@@ -105,64 +92,76 @@ export default function BlogPageContent({ posts }: BlogPageContentProps) {
 
         <div className="space-y-8">
           {filtered.length > 0 ? (
-            filtered.map((post) => (
-              <Link
-                key={post._id}
-                href={`/blog/${post.slug.current}`}
-                className="group block bg-gray-50 dark:bg-slate-800 rounded-xl shadow-md hover:shadow-lg transition-shadow duration-300 overflow-hidden border border-gray-100 dark:border-slate-700"
-              >
-                {post.mainImage && (
-                  <div className="relative h-56 w-full">
-                    <Image
-                      src={urlFor(post.mainImage).width(900).height(420).url()}
-                      alt={`Cover image for ${post.title}`}
-                      fill
-                      className="object-cover"
-                      placeholder="blur"
-                      blurDataURL={urlFor(post.mainImage).width(20).blur(50).url()}
-                    />
-                  </div>
-                )}
-                <div className="p-7 sm:p-8">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-slate-400 mb-2">
-                    {post.featured && (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 font-semibold uppercase">
-                        Featured
-                      </span>
-                    )}
-                    <span>
-                      {new Date(post.publishedAt).toLocaleDateString('en-US', {
-                        year: 'numeric',
-                        month: 'long',
-                        day: 'numeric',
-                      })}
-                    </span>
-                    {post.author?.name && <span>· {post.author.name}</span>}
-                    {typeof post.readTime === 'number' && post.readTime > 0 && (
-                      <span>· {post.readTime} min read</span>
-                    )}
-                  </div>
-                  <h2 className="text-2xl font-bold font-heading mb-2.5 text-gray-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-cyan-400 transition-colors">
-                    {post.title}
-                  </h2>
-                  {post.excerpt && (
-                    <p className="text-sm sm:text-base text-gray-600 dark:text-slate-300 mb-4 line-clamp-2">
-                      {post.excerpt}
-                    </p>
+            filtered.map((post) => {
+              let coverSrc: string | null = post.mainImageUrl || null;
+              let blurUrl: string | undefined;
+              if (!coverSrc && post.mainImage) {
+                try {
+                  coverSrc = urlFor(post.mainImage as Record<string, unknown>).width(900).height(420).url();
+                  blurUrl = urlFor(post.mainImage as Record<string, unknown>).width(20).blur(50).url();
+                } catch {
+                  coverSrc = null;
+                }
+              }
+
+              return (
+                <Link
+                  key={post._id}
+                  href={`/blog/${post.slug.current}`}
+                  className="group block bg-gray-50 dark:bg-slate-800 rounded-xl shadow-md hover:shadow-lg transition-shadow duration-300 overflow-hidden border border-gray-100 dark:border-slate-700"
+                >
+                  {coverSrc && (
+                    <div className="relative h-56 w-full bg-gray-100 dark:bg-slate-700">
+                      <Image
+                        src={coverSrc}
+                        alt={`Cover image for ${post.title}`}
+                        fill
+                        className="object-cover"
+                        {...(blurUrl ? { placeholder: 'blur' as const, blurDataURL: blurUrl } : {})}
+                      />
+                    </div>
                   )}
-                  <div className="flex flex-wrap gap-2">
-                    {post.categories?.map((category) => (
-                      <span
-                        key={category}
-                        className="bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 text-xs font-bold px-2.5 py-1 rounded-full"
-                      >
-                        {category}
+                  <div className="p-7 sm:p-8">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-slate-400 mb-2">
+                      {post.featured && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 font-semibold uppercase">
+                          Featured
+                        </span>
+                      )}
+                      <span>
+                        {new Date(post.publishedAt).toLocaleDateString('en-US', {
+                          year: 'numeric',
+                          month: 'long',
+                          day: 'numeric',
+                        })}
                       </span>
-                    ))}
+                      {post.author?.name && <span>· {post.author.name}</span>}
+                      {typeof post.readTime === 'number' && post.readTime > 0 && (
+                        <span>· {post.readTime} min read</span>
+                      )}
+                    </div>
+                    <h2 className="text-2xl font-bold font-heading mb-2.5 text-gray-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-cyan-400 transition-colors">
+                      {post.title}
+                    </h2>
+                    {post.excerpt && (
+                      <p className="text-sm sm:text-base text-gray-600 dark:text-slate-300 mb-4 line-clamp-2">
+                        {post.excerpt}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {post.categories?.map((category) => (
+                        <span
+                          key={category}
+                          className="bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 text-xs font-bold px-2.5 py-1 rounded-full"
+                        >
+                          {category}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              </Link>
-            ))
+                </Link>
+              );
+            })
           ) : (
             <div className="text-center py-12">
               <p className="text-lg text-darkText dark:text-slate-300">No blog posts match your filter. Check back soon!</p>

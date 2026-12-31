@@ -1,7 +1,8 @@
-import { client } from '@/sanity/client'
-import { groq } from 'next-sanity';
 import type { Metadata } from 'next';
+import { listPublicPosts, type PublicBlogPost } from '@/lib/blog-service';
 import BlogPageContent from './BlogPageContent';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Blog | Hexadigitall',
@@ -21,41 +22,13 @@ export const metadata: Metadata = {
   }
 };
 
-export const dynamic = 'force-dynamic';
-
-export interface Post {
-  _id: string;
-  title: string;
-  slug: { current: string };
-  publishedAt: string;
-  excerpt?: string;
-  categories: string[];
-  tags?: string[];
-  readTime?: number;
-  featured?: boolean;
-  author?: { name?: string };
-  mainImage?: any;
-}
-
-const postsQuery = groq`*[_type == "post"] | order(featured desc, publishedAt desc){
-  _id,
-  title,
-  slug,
-  publishedAt,
-  excerpt,
-  categories,
-  tags,
-  readTime,
-  featured,
-  author->{ name },
-  mainImage
-}`;
+export type Post = PublicBlogPost;
 
 export default async function BlogPage() {
-  let posts: Post[] = [];
-  
+  let posts: PublicBlogPost[] = [];
+
   try {
-    posts = await client.fetch(postsQuery);
+    posts = await listPublicPosts();
   } catch (error) {
     console.warn('Failed to fetch blog posts:', error);
   }

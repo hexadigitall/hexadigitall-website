@@ -81,6 +81,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       status: body.status === 'draft' ? 'draft' : body.status === 'published' ? 'published' : existing.hasPublished && !existing.hasDraft ? 'published' : 'draft',
       authorId: body.authorId !== undefined ? body.authorId : existing.authorId,
       mainImageAssetId: body.mainImageAssetId !== undefined ? body.mainImageAssetId : existing.mainImageAssetId,
+      mainImageUrl: body.mainImageUrl !== undefined ? body.mainImageUrl : existing.mainImageUrl,
       removeMainImage: Boolean(body.removeMainImage),
       featured: body.featured !== undefined ? Boolean(body.featured) : existing.featured,
       readTime: typeof body.readTime === 'number' ? body.readTime : existing.readTime,

@@ -1,5 +1,4 @@
-import { client } from '@/sanity/client'
-import { groq } from 'next-sanity'
+import type { ComponentProps } from 'react'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import Image from 'next/image'
@@ -7,6 +6,7 @@ import Link from 'next/link'
 import { PortableText } from '@portabletext/react'
 import Breadcrumb from '@/components/ui/Breadcrumb'
 import { blogPortableTextComponents } from '@/components/blog/PortableTextComponents'
+import { getPublicPostBySlug } from '@/lib/blog-service'
 import { urlFor } from '@/sanity/imageUrlBuilder'
 
 export const dynamic = 'force-dynamic'
@@ -14,6 +14,8 @@ export const dynamic = 'force-dynamic'
 type Props = {
   params: Promise<{ slug: string }>
 }
+
+type PortableTextValue = ComponentProps<typeof PortableText>['value']
 
 function getPostOgImage(slug: string): string {
   return `https://hexadigitall.com/og-images/post-${slug}.jpg`
@@ -23,28 +25,10 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = await props.params
   const { slug } = params
 
-  const query = groq`*[_type == "post" && slug.current == $slug][0]{
-    title,
-    excerpt,
-    seoTitle,
-    seoDescription,
-    canonicalUrl,
-    publishedAt,
-    ogImage { asset->{url} },
-    mainImage { asset->{url} }
-  }`
-
-  const post = await client.fetch(query, { slug })
-
+  const post = await getPublicPostBySlug(slug)
   if (!post) return { title: 'Post Not Found' }
 
-  let imageUrl = getPostOgImage(slug)
-  if (post.ogImage?.asset?.url) {
-    imageUrl = post.ogImage.asset.url
-  } else if (post.mainImage?.asset?.url) {
-    imageUrl = post.mainImage.asset.url
-  }
-
+  const imageUrl = post.ogImageUrl || post.mainImageUrl || getPostOgImage(slug)
   const resolvedTitle = post.seoTitle || post.title
   const resolvedDesc = post.seoDescription || post.excerpt || `Read more about ${post.title}`
 
@@ -73,30 +57,26 @@ export default async function BlogPostPage(props: Props) {
   const params = await props.params
   const { slug } = params
 
-  const query = groq`*[_type == "post" && slug.current == $slug][0]{
-    _id,
-    title,
-    excerpt,
-    publishedAt,
-    categories,
-    tags,
-    readTime,
-    ctaLabel,
-    ctaUrl,
-    mainImage,
-    body[]{
-      ...,
-      _type == "image" => {
-        ...,
-        asset->{ _id, url }
-      }
-    },
-    author->{name, image}
-  }`
-
-  const post = await client.fetch(query, { slug })
-
+  const post = await getPublicPostBySlug(slug)
   if (!post) notFound()
+
+  let coverSrc = post.mainImageUrl || ''
+  if (!coverSrc && post.mainImage) {
+    try {
+      coverSrc = urlFor(post.mainImage as Record<string, unknown>).url()
+    } catch {
+      coverSrc = ''
+    }
+  }
+
+  let authorImgSrc = ''
+  if (post.author?.image) {
+    try {
+      authorImgSrc = urlFor(post.author.image as Record<string, unknown>).url()
+    } catch {
+      authorImgSrc = ''
+    }
+  }
 
   const structuredData = {
     '@context': 'https://schema.org',
@@ -143,9 +123,9 @@ export default async function BlogPostPage(props: Props) {
 
           <div className="flex items-center justify-between border-t border-b border-gray-100 dark:border-slate-700 py-4">
             <div className="flex items-center gap-3">
-              {post.author?.image && (
+              {authorImgSrc && (
                 <div className="relative w-10 h-10 rounded-full overflow-hidden">
-                  <Image src={urlFor(post.author.image).url()} alt={post.author.name} fill className="object-cover" />
+                  <Image src={authorImgSrc} alt={post.author?.name || 'Author'} fill className="object-cover" />
                 </div>
               )}
               <div>
@@ -161,10 +141,10 @@ export default async function BlogPostPage(props: Props) {
           </div>
         </header>
 
-        {post.mainImage && (
+        {coverSrc && (
           <div className="relative w-full aspect-[21/9] rounded-2xl overflow-hidden shadow-lg mb-12 bg-gray-100 dark:bg-slate-800">
             <Image
-              src={urlFor(post.mainImage).url()}
+              src={coverSrc}
               alt={post.title}
               fill
               className="object-cover"
@@ -174,7 +154,10 @@ export default async function BlogPostPage(props: Props) {
         )}
 
         <div className="prose prose-lg prose-blue dark:prose-invert max-w-none text-gray-700 dark:text-slate-300">
-          <PortableText value={post.body} components={blogPortableTextComponents} />
+          <PortableText
+            value={(post.body || []) as PortableTextValue}
+            components={blogPortableTextComponents}
+          />
         </div>
 
         {Array.isArray(post.tags) && post.tags.length > 0 && (

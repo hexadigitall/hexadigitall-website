@@ -496,6 +496,7 @@ function AdminBlogCreatorInner() {
         status: targetStatus,
         authorId: editor.authorId || undefined,
         mainImageAssetId: editor.mainImageAssetId || undefined,
+        mainImageUrl: editor.mainImageUrl || undefined,
         removeMainImage: editor.removeMainImage,
         featured: editor.featured,
         readTime,
