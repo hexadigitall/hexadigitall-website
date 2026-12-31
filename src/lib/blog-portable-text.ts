@@ -52,6 +52,13 @@ export interface PortableTextDividerBlock {
   _key: string
 }
 
+export interface PortableTextTableBlock {
+  _type: 'tableBlock'
+  _key: string
+  headers: string[]
+  rows: string[][]
+}
+
 export interface PortableTextSanityImageBlock {
   _type: 'image'
   _key: string
@@ -65,6 +72,7 @@ export type PortableTextBlock =
   | PortableTextCodeBlock
   | PortableTextExternalImageBlock
   | PortableTextDividerBlock
+  | PortableTextTableBlock
   | PortableTextSanityImageBlock
 
 export function slugifyTitle(input: string): string {
@@ -84,6 +92,30 @@ export function estimateReadTimeMinutes(text: string): number {
   return Math.max(1, Math.ceil(words / 220))
 }
 
+export function normalizeMarkdownLineEndings(input: string): string {
+  return (input || '').replace(/\r\n?/g, '\n')
+}
+
+export function stripDuplicateLeadingH1(markdown: string, title?: string): string {
+  const normalized = normalizeMarkdownLineEndings(markdown).replace(/^\n+/, '')
+  if (!normalized || !title?.trim()) return normalized
+
+  const lines = normalized.split('\n')
+  const firstMatch = lines[0]?.trim().match(/^#\s+(.+)$/)
+  if (!firstMatch) return normalized
+
+  const normText = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '')
+  if (normText(firstMatch[1]) !== normText(title)) {
+    return normalized
+  }
+
+  let idx = 1
+  while (idx < lines.length && !lines[idx].trim()) {
+    idx += 1
+  }
+  return lines.slice(idx).join('\n')
+}
+
 const CATEGORY_ALIASES: Record<string, string> = {
   tech: 'tech',
   'tech teaching': 'tech',
@@ -91,16 +123,45 @@ const CATEGORY_ALIASES: Record<string, string> = {
   engineering: 'tech',
   cloud: 'tech',
   devops: 'tech',
+  'web-development': 'tech',
+  'web development': 'tech',
+  software: 'tech',
+  programming: 'tech',
+  tutorial: 'tech',
+  'web-design': 'tech',
+  'web design': 'tech',
   business: 'business',
   'business decisions': 'business',
   strategy: 'business',
+  'business-strategy': 'business',
+  'business strategy': 'business',
+  entrepreneurship: 'business',
+  'nigeria-business': 'business',
+  sme: 'business',
   marketing: 'marketing',
   'marketing tips': 'marketing',
   growth: 'marketing',
   seo: 'marketing',
+  'digital-marketing': 'marketing',
+  'digital marketing': 'marketing',
+  'social-media': 'marketing',
+  'social media': 'marketing',
+  branding: 'marketing',
   content: 'content',
   'content strategy': 'content',
+  guide: 'content',
+  blog: 'content',
+  copywriting: 'content',
   education: 'tech',
+}
+
+export function getCategoryLabel(value: string): string {
+  const key = (value || '').trim().toLowerCase()
+  const known = BLOG_CATEGORIES.find((c) => c.value === key)
+  if (known) return known.label
+  return key
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b[a-z]/g, (ch) => ch.toUpperCase())
 }
 
 export function normalizeCategories(input: unknown): string[] {
@@ -168,73 +229,254 @@ function isSafeHref(rawUrl: string): boolean {
   }
 }
 
+function addMarks(base: string[], ...extra: string[]): string[] {
+  const out = [...base]
+  for (const m of extra) {
+    if (!out.includes(m)) out.push(m)
+  }
+  return out
+}
+
+function findClosingDelimiter(
+  text: string,
+  from: number,
+  delimiter: string,
+  requireBoundaryAfter = false
+): number {
+  let idx = text.indexOf(delimiter, from)
+  while (idx !== -1) {
+    if (idx > from && !/\s/.test(text[idx - 1])) {
+      const after = idx + delimiter.length
+      if (!requireBoundaryAfter || after >= text.length || !/[A-Za-z0-9_]/.test(text[after])) {
+        return idx
+      }
+    }
+    idx = text.indexOf(delimiter, idx + 1)
+  }
+  return -1
+}
+
+function parseInlineInto(
+  text: string,
+  activeMarks: string[],
+  counter: { value: number },
+  children: PortableTextSpan[],
+  markDefs: PortableTextMarkDef[]
+): void {
+  let plain = ''
+  let pos = 0
+
+  const flushPlain = () => {
+    if (!plain) return
+    children.push({
+      _type: 'span',
+      _key: makeKey('s', counter),
+      text: plain,
+      marks: [...activeMarks],
+    })
+    plain = ''
+  }
+
+  while (pos < text.length) {
+    const ch = text[pos]
+
+    // Inline code: `code`
+    if (ch === '`') {
+      const closeCode = text.indexOf('`', pos + 1)
+      if (closeCode > pos + 1) {
+        flushPlain()
+        children.push({
+          _type: 'span',
+          _key: makeKey('s', counter),
+          text: text.slice(pos + 1, closeCode),
+          marks: addMarks(activeMarks, 'code'),
+        })
+        pos = closeCode + 1
+        continue
+      }
+    }
+
+    // Inline link: [label](href)
+    if (ch === '[') {
+      const closeBracket = text.indexOf(']', pos + 1)
+      if (closeBracket > pos + 1 && text[closeBracket + 1] === '(') {
+        const closeParen = text.indexOf(')', closeBracket + 2)
+        if (closeParen > closeBracket + 2) {
+          const href = text.slice(closeBracket + 2, closeParen).trim()
+          if (href && !/\s/.test(href) && isSafeHref(href)) {
+            flushPlain()
+            const linkKey = makeKey('lnk', counter)
+            markDefs.push({ _key: linkKey, _type: 'link', href })
+            const label = text.slice(pos + 1, closeBracket)
+            parseInlineInto(label, addMarks(activeMarks, linkKey), counter, children, markDefs)
+            pos = closeParen + 1
+            continue
+          }
+        }
+      }
+    }
+
+    // Bold-italic: ***text***
+    if (
+      text.startsWith('***', pos) &&
+      pos + 4 < text.length &&
+      !/\s/.test(text[pos + 3])
+    ) {
+      const closeTriple = findClosingDelimiter(text, pos + 3, '***')
+      if (closeTriple > pos + 3) {
+        flushPlain()
+        parseInlineInto(
+          text.slice(pos + 3, closeTriple),
+          addMarks(activeMarks, 'strong', 'em'),
+          counter,
+          children,
+          markDefs
+        )
+        pos = closeTriple + 3
+        continue
+      }
+    }
+
+    // Bold: **text**
+    if (
+      text.startsWith('**', pos) &&
+      pos + 3 < text.length &&
+      !/\s/.test(text[pos + 2])
+    ) {
+      const closeBold = findClosingDelimiter(text, pos + 2, '**')
+      if (closeBold > pos + 2) {
+        flushPlain()
+        parseInlineInto(
+          text.slice(pos + 2, closeBold),
+          addMarks(activeMarks, 'strong'),
+          counter,
+          children,
+          markDefs
+        )
+        pos = closeBold + 2
+        continue
+      }
+    }
+
+    // Bold: __text__
+    if (
+      text.startsWith('__', pos) &&
+      (pos === 0 || !/[A-Za-z0-9_]/.test(text[pos - 1])) &&
+      pos + 3 < text.length &&
+      !/\s/.test(text[pos + 2])
+    ) {
+      const closeBold = findClosingDelimiter(text, pos + 2, '__', true)
+      if (closeBold > pos + 2) {
+        flushPlain()
+        parseInlineInto(
+          text.slice(pos + 2, closeBold),
+          addMarks(activeMarks, 'strong'),
+          counter,
+          children,
+          markDefs
+        )
+        pos = closeBold + 2
+        continue
+      }
+    }
+
+    // Italic: *text*
+    if (
+      ch === '*' &&
+      !text.startsWith('**', pos) &&
+      pos + 2 < text.length &&
+      !/\s/.test(text[pos + 1])
+    ) {
+      const closeEm = findClosingDelimiter(text, pos + 1, '*')
+      if (closeEm > pos + 1) {
+        flushPlain()
+        parseInlineInto(
+          text.slice(pos + 1, closeEm),
+          addMarks(activeMarks, 'em'),
+          counter,
+          children,
+          markDefs
+        )
+        pos = closeEm + 1
+        continue
+      }
+    }
+
+    // Italic: _text_ (word-boundary guarded so snake_case_identifiers stay untouched)
+    if (
+      ch === '_' &&
+      !text.startsWith('__', pos) &&
+      (pos === 0 || !/[A-Za-z0-9_]/.test(text[pos - 1])) &&
+      pos + 2 < text.length &&
+      !/\s/.test(text[pos + 1])
+    ) {
+      const closeEm = findClosingDelimiter(text, pos + 1, '_', true)
+      if (closeEm > pos + 1) {
+        flushPlain()
+        parseInlineInto(
+          text.slice(pos + 1, closeEm),
+          addMarks(activeMarks, 'em'),
+          counter,
+          children,
+          markDefs
+        )
+        pos = closeEm + 1
+        continue
+      }
+    }
+
+    plain += ch
+    pos += 1
+  }
+
+  flushPlain()
+}
+
 function parseInlineSegments(
   line: string,
   counter: { value: number }
 ): { children: PortableTextSpan[]; markDefs: PortableTextMarkDef[] } {
   const children: PortableTextSpan[] = []
   const markDefs: PortableTextMarkDef[] = []
-  const pattern = /(\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|`([^`]+)`|\*([^*\n]+)\*|_([^_\n]+)_)/g
+  parseInlineInto(line, [], counter, children, markDefs)
 
-  let lastIndex = 0
-  let match: RegExpExecArray | null
-
-  const pushSpan = (text: string, marks: string[] = []) => {
-    if (!text) return
+  if (children.length === 0) {
     children.push({
       _type: 'span',
       _key: makeKey('s', counter),
-      text,
-      marks,
+      text: '',
+      marks: [],
     })
   }
 
-  while ((match = pattern.exec(line)) !== null) {
-    if (match.index > lastIndex) {
-      pushSpan(line.slice(lastIndex, match.index))
-    }
-
-    if (match[2] !== undefined && match[3] !== undefined) {
-      const linkText = match[2]
-      const href = match[3].trim()
-      if (isSafeHref(href)) {
-        const markKey = makeKey('lnk', counter)
-        markDefs.push({ _key: markKey, _type: 'link', href })
-        pushSpan(linkText, [markKey])
-      } else {
-        pushSpan(linkText)
-      }
-    } else if (match[4] !== undefined) {
-      pushSpan(match[4], ['strong'])
-    } else if (match[5] !== undefined) {
-      pushSpan(match[5], ['strong'])
-    } else if (match[6] !== undefined) {
-      pushSpan(match[6], ['code'])
-    } else if (match[7] !== undefined) {
-      pushSpan(match[7], ['em'])
-    } else if (match[8] !== undefined) {
-      pushSpan(match[8], ['em'])
-    }
-
-    lastIndex = pattern.lastIndex
-  }
-
-  if (lastIndex < line.length) {
-    pushSpan(line.slice(lastIndex))
-  }
-
-  if (children.length === 0) {
-    pushSpan('')
-  }
-
   return { children, markDefs }
+}
+
+function computeListLevel(indent: string): number {
+  const spaces = (indent || '').replace(/\t/g, '    ').length
+  if (spaces >= 6) return 3
+  if (spaces >= 2) return 2
+  return 1
+}
+
+function isTableSeparatorLine(trimmedLine: string): boolean {
+  return /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/.test(trimmedLine)
+}
+
+function splitTableRow(trimmedLine: string): string[] {
+  return trimmedLine
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cell.trim())
 }
 
 function makeTextBlock(
   text: string,
   style: PortableTextTextBlock['style'],
   counter: { value: number },
-  listItem?: 'bullet' | 'number'
+  listItem?: 'bullet' | 'number',
+  level = 1
 ): PortableTextTextBlock {
   const { children, markDefs } = parseInlineSegments(text, counter)
   const block: PortableTextTextBlock = {
@@ -246,13 +488,13 @@ function makeTextBlock(
   }
   if (listItem) {
     block.listItem = listItem
-    block.level = 1
+    block.level = level
   }
   return block
 }
 
 export function markdownToPortableText(markdown: string): PortableTextBlock[] {
-  const normalized = (markdown || '').replace(/\r\n/g, '\n').trim()
+  const normalized = normalizeMarkdownLineEndings(markdown).trim()
   if (!normalized) {
     return [makeTextBlock('', 'normal', { value: 0 })]
   }
@@ -310,6 +552,35 @@ export function markdownToPortableText(markdown: string): PortableTextBlock[] {
       continue
     }
 
+    // GFM Markdown table
+    if (
+      trimmed.includes('|') &&
+      i + 1 < lines.length &&
+      isTableSeparatorLine(lines[i + 1].trim())
+    ) {
+      flushParagraph()
+      const headers = splitTableRow(trimmed)
+      const rows: string[][] = []
+      i += 2
+      while (i < lines.length) {
+        const rowTrimmed = lines[i].trim()
+        if (!rowTrimmed || !rowTrimmed.includes('|') || isTableSeparatorLine(rowTrimmed)) {
+          break
+        }
+        const cells = splitTableRow(rowTrimmed)
+        while (cells.length < headers.length) cells.push('')
+        rows.push(cells.slice(0, headers.length))
+        i += 1
+      }
+      blocks.push({
+        _type: 'tableBlock',
+        _key: makeKey('tbl', counter),
+        headers,
+        rows,
+      })
+      continue
+    }
+
     const imageMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/)
     if (imageMatch && isSafeHref(imageMatch[2])) {
       flushParagraph()
@@ -346,18 +617,34 @@ export function markdownToPortableText(markdown: string): PortableTextBlock[] {
       continue
     }
 
-    const bulletMatch = raw.match(/^\s*[-*+]\s+(.+)$/)
+    const bulletMatch = raw.match(/^([ \t]*)[-*+]\s+(.+)$/)
     if (bulletMatch) {
       flushParagraph()
-      blocks.push(makeTextBlock(bulletMatch[1].trim(), 'normal', counter, 'bullet'))
+      blocks.push(
+        makeTextBlock(
+          bulletMatch[2].trim(),
+          'normal',
+          counter,
+          'bullet',
+          computeListLevel(bulletMatch[1])
+        )
+      )
       i += 1
       continue
     }
 
-    const orderedMatch = raw.match(/^\s*\d+\.\s+(.+)$/)
+    const orderedMatch = raw.match(/^([ \t]*)\d+\.\s+(.+)$/)
     if (orderedMatch) {
       flushParagraph()
-      blocks.push(makeTextBlock(orderedMatch[1].trim(), 'normal', counter, 'number'))
+      blocks.push(
+        makeTextBlock(
+          orderedMatch[2].trim(),
+          'normal',
+          counter,
+          'number',
+          computeListLevel(orderedMatch[1])
+        )
+      )
       i += 1
       continue
     }
@@ -444,6 +731,22 @@ export function portableTextToMarkdown(blocks: unknown): string {
       continue
     }
 
+    if (block._type === 'tableBlock') {
+      orderedIndex = 0
+      const headers = Array.isArray(block.headers) ? block.headers.map((h) => String(h ?? '')) : []
+      const rows = Array.isArray(block.rows) ? block.rows : []
+      if (headers.length > 0) {
+        lines.push(
+          [
+            `| ${headers.join(' | ')} |`,
+            `| ${headers.map(() => '---').join(' | ')} |`,
+            ...rows.map((r) => `| ${(Array.isArray(r) ? r : []).map((c) => String(c ?? '')).join(' | ')} |`),
+          ].join('\n')
+        )
+      }
+      continue
+    }
+
     if (block._type !== 'block') continue
 
     const text = renderInlineSpansToMarkdown(
@@ -451,15 +754,19 @@ export function portableTextToMarkdown(blocks: unknown): string {
       block.markDefs as Array<{ _key?: string; _type?: string; href?: string }>
     )
 
+    const indent = '  '.repeat(
+      Math.max(0, (typeof block.level === 'number' && block.level > 1 ? block.level : 1) - 1)
+    )
+
     if (block.listItem === 'bullet') {
       orderedIndex = 0
-      lines.push(`- ${text}`)
+      lines.push(`${indent}- ${text}`)
       continue
     }
 
     if (block.listItem === 'number') {
       orderedIndex += 1
-      lines.push(`${orderedIndex}. ${text}`)
+      lines.push(`${indent}${orderedIndex}. ${text}`)
       continue
     }
 

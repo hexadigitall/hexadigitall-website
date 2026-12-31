@@ -18,6 +18,11 @@ interface CodeBlockValue {
   code?: string
 }
 
+interface TableBlockValue {
+  headers?: string[]
+  rows?: string[][]
+}
+
 interface ExternalImageValue {
   url?: string
   alt?: string
@@ -41,12 +46,12 @@ export const blogPortableTextComponents: PortableComponents = {
       </h1>
     ),
     h2: ({ children }: BlockChildrenProps) => (
-      <h2 className="text-2xl md:text-3xl font-bold font-heading text-gray-900 dark:text-slate-100 mt-9 mb-3 leading-snug">
+      <h2 className="text-2xl md:text-[1.75rem] font-bold font-heading text-gray-900 dark:text-slate-100 mt-10 mb-4 pb-2 border-b border-gray-100 dark:border-slate-800 leading-snug">
         {children}
       </h2>
     ),
     h3: ({ children }: BlockChildrenProps) => (
-      <h3 className="text-xl md:text-2xl font-semibold font-heading text-gray-900 dark:text-slate-100 mt-7 mb-2.5">
+      <h3 className="text-xl md:text-[1.35rem] font-semibold font-heading text-gray-900 dark:text-slate-100 mt-7 mb-2.5 leading-snug">
         {children}
       </h3>
     ),
@@ -61,22 +66,26 @@ export const blogPortableTextComponents: PortableComponents = {
       </blockquote>
     ),
     normal: ({ children }: BlockChildrenProps) => (
-      <p className="my-4 leading-relaxed text-gray-700 dark:text-slate-300">
+      <p className="my-4 text-[17px] leading-[1.8] text-gray-700 dark:text-slate-300">
         {children}
       </p>
     ),
   },
   list: {
     bullet: ({ children }: BlockChildrenProps) => (
-      <ul className="my-4 list-disc pl-6 space-y-2 text-gray-700 dark:text-slate-300">
+      <ul className="my-4 list-disc pl-6 space-y-2 text-[17px] leading-[1.75] text-gray-700 dark:text-slate-300 [&_ul]:my-2 [&_ul]:list-[circle] [&_ul]:pl-6 [&_ol]:my-2">
         {children}
       </ul>
     ),
     number: ({ children }: BlockChildrenProps) => (
-      <ol className="my-4 list-decimal pl-6 space-y-2 text-gray-700 dark:text-slate-300">
+      <ol className="my-4 list-decimal pl-6 space-y-2 text-[17px] leading-[1.75] text-gray-700 dark:text-slate-300 [&_ol]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6">
         {children}
       </ol>
     ),
+  },
+  listItem: {
+    bullet: ({ children }: BlockChildrenProps) => <li className="pl-1">{children}</li>,
+    number: ({ children }: BlockChildrenProps) => <li className="pl-1">{children}</li>,
   },
   marks: {
     strong: ({ children }: BlockChildrenProps) => (
@@ -159,5 +168,45 @@ export const blogPortableTextComponents: PortableComponents = {
       )
     },
     divider: () => <hr className="my-8 border-t border-gray-200 dark:border-slate-700" />,
+    tableBlock: ({ value }: { value?: TableBlockValue }) => {
+      const headers = Array.isArray(value?.headers) ? value.headers : []
+      const rows = Array.isArray(value?.rows) ? value.rows : []
+      if (headers.length === 0) return null
+      return (
+        <div className="my-7 overflow-x-auto rounded-xl border border-gray-200 dark:border-slate-700 shadow-sm">
+          <table className="w-full text-left border-collapse text-sm sm:text-base">
+            <thead className="bg-gray-50 dark:bg-slate-800/80 text-gray-900 dark:text-slate-100">
+              <tr>
+                {headers.map((h, idx) => (
+                  <th
+                    key={idx}
+                    className="px-4 py-3 font-semibold border-b border-gray-200 dark:border-slate-700"
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+              {rows.map((row, rIdx) => (
+                <tr
+                  key={rIdx}
+                  className={rIdx % 2 === 1 ? 'bg-gray-50/50 dark:bg-slate-800/30' : undefined}
+                >
+                  {headers.map((_, cIdx) => (
+                    <td
+                      key={cIdx}
+                      className="px-4 py-3 text-gray-700 dark:text-slate-300 align-top"
+                    >
+                      {row[cIdx] ?? ''}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )
+    },
   },
 }

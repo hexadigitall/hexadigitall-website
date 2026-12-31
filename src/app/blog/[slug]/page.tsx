@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { PortableText } from '@portabletext/react'
 import Breadcrumb from '@/components/ui/Breadcrumb'
 import { blogPortableTextComponents } from '@/components/blog/PortableTextComponents'
+import { getCategoryLabel } from '@/lib/blog-portable-text'
 import { getPublicPostBySlug } from '@/lib/blog-service'
 import { urlFor } from '@/sanity/imageUrlBuilder'
 
@@ -84,12 +85,21 @@ export default async function BlogPostPage(props: Props) {
     headline: post.title,
     description: post.excerpt || undefined,
     datePublished: post.publishedAt,
+    ...(coverSrc ? { image: [coverSrc] } : {}),
     author: {
       '@type': 'Person',
       name: post.author?.name || 'Hexadigitall Team',
     },
     mainEntityOfPage: `https://hexadigitall.com/blog/${slug}`,
   }
+
+  const rawCtaLabel = (post.ctaLabel || '').trim()
+  const ctaHeading =
+    rawCtaLabel
+      .replace(/\s+at\s+https?:\/\/\S+/i, '')
+      .replace(/https?:\/\/\S+/gi, '')
+      .trim() || 'Ready to start your project?'
+  const ctaButtonText = ctaHeading.length <= 32 ? ctaHeading : 'Get Started'
 
   return (
     <article className="bg-white dark:bg-slate-900 min-h-screen">
@@ -107,7 +117,7 @@ export default async function BlogPostPage(props: Props) {
                 key={category}
                 className="px-3 py-1 bg-gray-100 dark:bg-slate-700 text-gray-700 dark:text-slate-300 rounded-full text-xs font-bold uppercase tracking-wide"
               >
-                {category}
+                {getCategoryLabel(category)}
               </span>
             ))}
           </div>
@@ -142,7 +152,7 @@ export default async function BlogPostPage(props: Props) {
         </header>
 
         {coverSrc && (
-          <div className="relative w-full aspect-[21/9] rounded-2xl overflow-hidden shadow-lg mb-12 bg-gray-100 dark:bg-slate-800">
+          <div className="relative w-full aspect-[16/9] rounded-2xl overflow-hidden shadow-lg mb-12 bg-gray-100 dark:bg-slate-800 border border-gray-100 dark:border-slate-800">
             <Image
               src={coverSrc}
               alt={post.title}
@@ -153,7 +163,7 @@ export default async function BlogPostPage(props: Props) {
           </div>
         )}
 
-        <div className="prose prose-lg prose-blue dark:prose-invert max-w-none text-gray-700 dark:text-slate-300">
+        <div className="max-w-none text-gray-700 dark:text-slate-300">
           <PortableText
             value={(post.body || []) as PortableTextValue}
             components={blogPortableTextComponents}
@@ -180,14 +190,14 @@ export default async function BlogPostPage(props: Props) {
                 Ready for the next step?
               </p>
               <p className="text-lg font-bold text-gray-900 dark:text-slate-100 mt-1">
-                {post.ctaLabel}
+                {ctaHeading}
               </p>
             </div>
             <Link
               href={post.ctaUrl}
               className="px-5 py-2.5 rounded-xl bg-primary text-white font-semibold text-sm hover:opacity-90"
             >
-              {post.ctaLabel} →
+              {ctaButtonText} →
             </Link>
           </div>
         )}

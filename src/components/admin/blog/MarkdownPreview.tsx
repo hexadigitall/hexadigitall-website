@@ -2,7 +2,7 @@
 
 import React, { type ComponentProps, useMemo } from 'react'
 import { PortableText } from '@portabletext/react'
-import { markdownToPortableText } from '@/lib/blog-portable-text'
+import { getCategoryLabel, markdownToPortableText } from '@/lib/blog-portable-text'
 import { blogPortableTextComponents } from '@/components/blog/PortableTextComponents'
 
 type PortableTextValue = ComponentProps<typeof PortableText>['value']
@@ -29,15 +29,15 @@ export default function MarkdownPreview({
   const blocks = useMemo(() => markdownToPortableText(markdown || ''), [markdown])
 
   return (
-    <div className="prose prose-slate dark:prose-invert max-w-none bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-700 p-6 sm:p-8">
+    <div className="max-w-none bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-700 p-6 sm:p-8">
       {(categories?.length || readTime) && (
-        <div className="flex flex-wrap items-center gap-2 mb-4 not-prose">
+        <div className="flex flex-wrap items-center gap-2 mb-4">
           {categories?.map((c) => (
             <span
               key={c}
               className="px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide rounded-full bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300"
             >
-              {c}
+              {getCategoryLabel(c)}
             </span>
           ))}
           {typeof readTime === 'number' && readTime > 0 && (
@@ -49,19 +49,19 @@ export default function MarkdownPreview({
       )}
 
       {title && (
-        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-slate-100 mb-3 not-prose">
+        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-slate-100 mb-3">
           {title}
         </h1>
       )}
 
       {excerpt && (
-        <p className="text-base text-gray-600 dark:text-slate-400 italic mb-5 not-prose">
+        <p className="text-base text-gray-600 dark:text-slate-400 italic mb-5">
           {excerpt}
         </p>
       )}
 
       {coverImageUrl && (
-        <div className="mb-6 rounded-xl overflow-hidden border border-gray-200 dark:border-slate-700 aspect-[21/9] bg-gray-100 dark:bg-slate-800 not-prose">
+        <div className="mb-6 rounded-xl overflow-hidden border border-gray-200 dark:border-slate-700 aspect-[16/9] bg-gray-100 dark:bg-slate-800">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={coverImageUrl}

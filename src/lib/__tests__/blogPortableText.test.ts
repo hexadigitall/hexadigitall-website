@@ -1,10 +1,12 @@
 import {
   estimateReadTimeMinutes,
+  getCategoryLabel,
   markdownToPortableText,
   normalizeCategories,
   normalizeTags,
   portableTextToMarkdown,
   slugifyTitle,
+  stripDuplicateLeadingH1,
 } from '@/lib/blog-portable-text'
 
 describe('blog-portable-text engine', () => {
@@ -88,5 +90,84 @@ describe('blog-portable-text engine', () => {
     expect(roundTrip).toContain('![Architecture Diagram](https://cdn.sanity.io/images/puzezel0/production/diagram.png)')
     expect(roundTrip).toContain('```ts\nexport const ready = true;\n```')
     expect(roundTrip).toContain('---')
+  })
+
+  it('normalizes WinUI CR-only line endings, nested lists, nested bold links, GFM tables, and duplicate leading H1', () => {
+    const crMarkdown = [
+      '# How to Create a Professional Website in Nigeria (2027 Guide)',
+      '',
+      'Intro with snake_case_identifier preserved.',
+      '',
+      '## Chapter 1: Planning',
+      '',
+      '*   **Define Goals:** Clarity matters.',
+      '    *   *Landing Page:* Focused conversion.',
+      '',
+      '1.  **Step One:** Scope',
+      '',
+      '| Tier | Price |',
+      '| --- | --- |',
+      '| Landing Page | $299 |',
+      '',
+      '**Start at [Hexadigitall](https://hexadigitall.com)**',
+    ].join('\r')
+
+    const cleaned = stripDuplicateLeadingH1(
+      crMarkdown,
+      'How to Create a Professional Website in Nigeria (2027 Guide)'
+    )
+    expect(cleaned.startsWith('# How to Create')).toBe(false)
+    expect(cleaned.startsWith('Intro with')).toBe(true)
+
+    expect(
+      stripDuplicateLeadingH1('# Different Heading\rBody', 'Expected Title').startsWith('# Different Heading')
+    ).toBe(true)
+
+    const blocks = markdownToPortableText(cleaned)
+    expect(blocks.some((b) => b._type === 'block' && b.style === 'h2')).toBe(true)
+    const nestedBullet = blocks.find(
+      (b) => b._type === 'block' && b.listItem === 'bullet' && b.level === 2
+    )
+    expect(nestedBullet).toBeDefined()
+    expect(blocks.some((b) => b._type === 'block' && b.listItem === 'number' && b.level === 1)).toBe(true)
+
+    const snakeBlock = blocks.find(
+      (b) =>
+        b._type === 'block' &&
+        b.children.some((s) => s.text.includes('snake_case_identifier'))
+    )
+    expect(snakeBlock && snakeBlock._type === 'block' ? snakeBlock.children.every((s) => !s.marks.includes('em')) : false).toBe(true)
+
+    const boldLinkBlock = blocks.find(
+      (b) => b._type === 'block' && Array.isArray(b.markDefs) && b.markDefs.length > 0
+    )
+    expect(boldLinkBlock).toBeDefined()
+    if (boldLinkBlock && boldLinkBlock._type === 'block') {
+      const linkSpan = boldLinkBlock.children.find((s) => s.text === 'Hexadigitall')
+      expect(linkSpan?.marks).toContain('strong')
+      expect(linkSpan?.marks).toContain(boldLinkBlock.markDefs[0]._key)
+    }
+
+    const tableBlock = blocks.find((b) => b._type === 'tableBlock')
+    expect(tableBlock).toBeDefined()
+    if (tableBlock && tableBlock._type === 'tableBlock') {
+      expect(tableBlock.headers).toEqual(['Tier', 'Price'])
+      expect(tableBlock.rows).toEqual([['Landing Page', '$299']])
+    }
+
+    const roundTrip = portableTextToMarkdown(blocks)
+    expect(roundTrip).toContain('## Chapter 1: Planning')
+    expect(roundTrip).toContain('  - *Landing Page:* Focused conversion.')
+    expect(roundTrip).toContain('| Tier | Price |')
+  })
+
+  it('maps web/business/marketing slug categories to friendly labels', () => {
+    expect(normalizeCategories(['Web Development', 'Business Strategy', 'Digital Marketing'])).toEqual([
+      'tech',
+      'business',
+      'marketing',
+    ])
+    expect(getCategoryLabel('tech')).toBe('Tech Teaching')
+    expect(getCategoryLabel('custom-topic')).toBe('Custom Topic')
   })
 })

@@ -19,9 +19,11 @@ import {
   estimateReadTimeMinutes,
   markdownToPortableText,
   normalizeCategories,
+  normalizeMarkdownLineEndings,
   normalizeTags,
   portableTextToMarkdown,
   slugifyTitle,
+  stripDuplicateLeadingH1,
   type PortableTextBlock,
 } from './blog-portable-text'
 
@@ -296,6 +298,15 @@ function blobToSummary(post: BlobStoredPost): AdminBlogPostSummary {
 }
 
 function blobToPublicPost(post: BlobStoredPost): PublicBlogPost {
+  const cleanedMarkdown = stripDuplicateLeadingH1(
+    normalizeMarkdownLineEndings(post.bodyMarkdown || ''),
+    post.title
+  )
+  const shouldRebuildBody =
+    !Array.isArray(post.body) ||
+    post.body.length === 0 ||
+    (post.bodyMarkdown && post.bodyMarkdown.includes('\r'))
+
   return {
     _id: post.id,
     title: post.title,
@@ -314,7 +325,7 @@ function blobToPublicPost(post: BlobStoredPost): PublicBlogPost {
     canonicalUrl: post.canonicalUrl,
     ctaLabel: post.ctaLabel,
     ctaUrl: post.ctaUrl,
-    body: Array.isArray(post.body) && post.body.length > 0 ? post.body : markdownToPortableText(post.bodyMarkdown || ''),
+    body: shouldRebuildBody ? markdownToPortableText(cleanedMarkdown) : post.body,
   }
 }
 
@@ -609,7 +620,10 @@ export async function upsertBlogPost(input: UpsertBlogPostInput): Promise<Upsert
     : `post-${slugifyTitle(title).slice(0, 48)}-${crypto.randomBytes(3).toString('hex')}`
 
   const slug = await resolveUniqueSlug(input.slug?.trim() || title, baseId)
-  const bodyMarkdown = (input.bodyMarkdown || '').trim()
+  const bodyMarkdown = stripDuplicateLeadingH1(
+    normalizeMarkdownLineEndings(input.bodyMarkdown || ''),
+    title
+  ).trim()
   const body =
     Array.isArray(input.body) && input.body.length > 0
       ? input.body

@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { urlFor } from '@/sanity/imageUrlBuilder';
-import { BLOG_CATEGORIES } from '@/lib/blog-portable-text';
+import { BLOG_CATEGORIES, getCategoryLabel } from '@/lib/blog-portable-text';
 import type { PublicBlogPost } from '@/lib/blog-service';
 
 interface BlogPageContentProps {
@@ -111,7 +111,7 @@ export default function BlogPageContent({ posts }: BlogPageContentProps) {
                   className="group block bg-gray-50 dark:bg-slate-800 rounded-xl shadow-md hover:shadow-lg transition-shadow duration-300 overflow-hidden border border-gray-100 dark:border-slate-700"
                 >
                   {coverSrc && (
-                    <div className="relative h-56 w-full bg-gray-100 dark:bg-slate-700">
+                    <div className="relative aspect-[16/9] w-full bg-gray-100 dark:bg-slate-700">
                       <Image
                         src={coverSrc}
                         alt={`Cover image for ${post.title}`}
@@ -154,7 +154,7 @@ export default function BlogPageContent({ posts }: BlogPageContentProps) {
                           key={category}
                           className="bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 text-xs font-bold px-2.5 py-1 rounded-full"
                         >
-                          {category}
+                          {getCategoryLabel(category)}
                         </span>
                       ))}
                     </div>
