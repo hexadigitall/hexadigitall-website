@@ -87,6 +87,11 @@ export const metadata: Metadata = {
     ],
   },
   manifest: '/manifest.json',
+  alternates: {
+    types: {
+      'application/rss+xml': [{ url: '/blog/rss.xml', title: 'Hexadigitall Blog RSS Feed' }],
+    },
+  },
 };
 
 export const viewport: Viewport = {

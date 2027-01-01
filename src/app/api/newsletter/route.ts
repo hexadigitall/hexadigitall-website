@@ -1,11 +1,12 @@
 // src/app/api/newsletter/route.ts
 import { NextResponse } from 'next/server';
 import { emailService } from '@/lib/email';
+import { subscribeNewsletterEmail } from '@/lib/newsletter-store';
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { email, source } = body;
+    const { email, name, source, tags } = body;
 
     // Basic validation
     if (!email) {
@@ -27,6 +28,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ 
         error: 'Please use a permanent email address' 
       }, { status: 400 });
+    }
+
+    try {
+      await subscribeNewsletterEmail({
+        email,
+        name: typeof name === 'string' ? name : undefined,
+        source: source || 'Footer Newsletter',
+        tags: Array.isArray(tags) ? tags : undefined,
+      });
+    } catch (persistErr) {
+      console.warn('Newsletter Blob persist warning:', persistErr);
     }
 
     // Send newsletter subscription emails

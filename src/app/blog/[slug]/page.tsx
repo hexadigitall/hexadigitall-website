@@ -5,6 +5,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { PortableText } from '@portabletext/react'
 import Breadcrumb from '@/components/ui/Breadcrumb'
+import BlogNewsletterCard from '@/components/blog/BlogNewsletterCard'
 import { blogPortableTextComponents } from '@/components/blog/PortableTextComponents'
 import { getCategoryLabel } from '@/lib/blog-portable-text'
 import { getPublicPostBySlug } from '@/lib/blog-service'
@@ -182,6 +183,8 @@ export default async function BlogPostPage(props: Props) {
             ))}
           </div>
         )}
+
+        <BlogNewsletterCard slug={slug} />
 
         {post.ctaLabel && post.ctaUrl && (
           <div className="mt-12 p-6 sm:p-8 rounded-2xl bg-gradient-to-r from-primary/10 to-purple-500/10 border border-primary/20 flex flex-wrap items-center justify-between gap-4">
